@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+#this belongs in Plasma-File-Manager-Addons/file-actions/pfm-move - Version: 1
+# X-Seti - December09 2026 - Dolphin move actions: move to parent folder, move to place.
+
+##Method list
+# move_up
+# list_places
+# move_to_place
+
+##Notes
+#   pfm-move up FILE...      into the parent folder (../)
+#   pfm-move place FILE...   into a folder picked from Dolphin's Places panel
+#
+# Uses KIO, so name clashes get Dolphin's usual "already exists" dialog and the
+# move shows progress in the notification area like any other file job.
+
+set -u
+TITLE="Plasma File Manager Addons"
+mode="${1:-}"
+shift || true
+[ $# -gt 0 ] || exit 0
+
+if command -v kioclient >/dev/null 2>&1; then
+    KIO=kioclient        # Plasma 6
+elif command -v kioclient5 >/dev/null 2>&1; then
+    KIO=kioclient5       # Plasma 5
+else
+    kdialog --title "$TITLE" --error "kioclient is not installed (package kde-cli-tools)."
+    exit 1
+fi
+
+move_up() { #vers 1
+    # Group the items by their parent, in case a selection spans folders (expanded
+    # folders in Details view), and move each group up one level.
+    declare -A groups
+    local item parent target
+    for item in "$@"; do
+        item="${item%/}"
+        parent="$(dirname "$item")"
+        groups["$parent"]+="$item"$'\n'
+    done
+    for parent in "${!groups[@]}"; do
+        target="$(dirname "$parent")"
+        [ "$target" != "$parent" ] || continue   # already at /
+        mapfile -t items < <(printf '%s' "${groups[$parent]}")
+        "$KIO" move "${items[@]}" "$target/"
+    done
+}
+
+# Prints "url<TAB>title" for each visible entry in the Places panel.
+list_places() { #vers 1
+    local xbel="${XDG_DATA_HOME:-$HOME/.local/share}/user-places.xbel"
+    [ -f "$xbel" ] || return 0
+    python3 - "$xbel" <<'PY'
+import sys, urllib.parse, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for bm in root.iter("bookmark"):
+    href = bm.get("href", "")
+    if not href or href.startswith(("trash:", "remote:", "recentlyused:", "timeline:", "search:", "baloosearch:", "tags:")):
+        continue
+    hidden = any((e.tag.endswith("IsHidden") and (e.text or "").strip() == "true") for e in bm.iter())
+    if hidden:
+        continue
+    title = (bm.findtext("title") or "").strip()
+    if not title:
+        title = urllib.parse.unquote(href.rstrip("/").rsplit("/", 1)[-1]) or href
+    print(f"{href}\t{title}")
+PY
+}
+
+move_to_place() { #vers 1
+    local args=() url title choice
+    while IFS=$'\t' read -r url title; do
+        [ -n "$url" ] || continue
+        args+=("$url" "$title")
+    done < <(list_places)
+    args+=("__browse__" "Other folder…")
+    choice=$(kdialog --title "Move to Place" --menu "Move $# item(s) to:" "${args[@]}") || exit 0
+    if [ "$choice" = "__browse__" ]; then
+        choice=$(kdialog --title "Move to Place" --getexistingdirectory "$HOME") || exit 0
+    fi
+    "$KIO" move "$@" "${choice%/}/"
+}
+
+case "$mode" in
+    up)    move_up "$@" ;;
+    place) move_to_place "$@" ;;
+    *) echo "Usage: pfm-move up|place FILE..." >&2; exit 2 ;;
+esac

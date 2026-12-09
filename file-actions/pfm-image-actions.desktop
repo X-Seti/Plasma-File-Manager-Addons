@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=image/png;image/jpeg;image/webp;image/avif;image/tiff;image/bmp;image/gif;image/heic;image/heif;image/x-tga;image/jxl;
+Actions=pfmFormat;pfmResize;pfmRotate;
+X-KDE-Priority=TopLevel
+
+[Desktop Action pfmFormat]
+Name=Change Image Format
+Icon=image-x-generic
+Exec=pfm-image-tools format %F
+
+[Desktop Action pfmResize]
+Name=Resize Images
+Icon=transform-scale
+Exec=pfm-image-tools resize %F
+
+[Desktop Action pfmRotate]
+Name=Rotate Images
+Icon=object-rotate-right
+Exec=pfm-image-tools rotate %F

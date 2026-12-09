@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+#this belongs in Plasma-File-Manager-Addons/file-actions/pfm-image-tools - Version: 1
+# X-Seti - December09 2026 - Dolphin image actions: change format, resize, rotate.
+
+##Method list
+# die
+# free_name
+# run
+# report
+
+##Notes
+# Usage: pfm-image-tools format|resize|rotate FILE...
+#
+# format  writes a converted copy beside each file (photo.jpg -> photo.png)
+# resize  writes a resized copy beside each file (photo.jpg -> photo_50pct.jpg)
+# rotate  rotates the files in place
+
+set -u
+
+TITLE="Plasma File Manager Addons"
+
+die() { #vers 1
+    kdialog --title "$TITLE" --error "$1"
+    exit 1
+}
+
+command -v kdialog >/dev/null 2>&1 || { echo "pfm-image-tools: kdialog is required" >&2; exit 1; }
+
+# ImageMagick 7 ships 'magick'; ImageMagick 6 (Debian, Ubuntu) ships 'convert'.
+if command -v magick >/dev/null 2>&1; then
+    IM=(magick)
+elif command -v convert >/dev/null 2>&1; then
+    IM=(convert)
+else
+    die "ImageMagick is not installed."
+fi
+
+action="${1:-}"
+shift || true
+[ $# -gt 0 ] || die "No files were given."
+
+# A path beside SRC with STEM_SUFFIX.EXT that does not exist yet.
+free_name() { #vers 1
+    local dir="$1" stem="$2" ext="$3" candidate n=2
+    candidate="$dir/$stem.$ext"
+    while [ -e "$candidate" ]; do
+        candidate="$dir/$stem ($n).$ext"
+        n=$((n + 1))
+    done
+    printf '%s' "$candidate"
+}
+
+done_count=0
+failed=()
+
+run() { #vers 1
+    # run SRC ARGS... DEST  -> converts SRC to DEST with ARGS
+    local src="$1" dest="${!#}"
+    local args=("${@:2:$#-2}")
+    if "${IM[@]}" "$src" "${args[@]}" "$dest" 2>/dev/null; then
+        done_count=$((done_count + 1))
+    else
+        failed+=("$(basename "$src")")
+    fi
+}
+
+report() { #vers 1
+    local verb="$1"
+    if [ ${#failed[@]} -eq 0 ]; then
+        kdialog --title "$TITLE" --passivepopup "$verb $done_count image(s)." 4
+    else
+        kdialog --title "$TITLE" --sorry "$verb $done_count image(s).
+
+These failed:
+$(printf '%s\n' "${failed[@]}")"
+    fi
+}
+
+case "$action" in
+format)
+    fmt=$(kdialog --title "Change Image Format" --combobox "Convert $# image(s) to:" \
+        PNG JPEG WebP AVIF TIFF BMP GIF --default PNG) || exit 0
+    case "$fmt" in
+        PNG)  ext=png;  extra=() ;;
+        JPEG) ext=jpg;  extra=(-background white -alpha remove -alpha off -quality 92) ;;
+        WebP) ext=webp; extra=(-quality 90) ;;
+        AVIF) ext=avif; extra=(-quality 70) ;;
+        TIFF) ext=tif;  extra=() ;;
+        BMP)  ext=bmp;  extra=() ;;
+        GIF)  ext=gif;  extra=() ;;
+        *) exit 0 ;;
+    esac
+    for f in "$@"; do
+        [ -f "$f" ] || continue
+        name=$(basename "$f"); stem="${name%.*}"
+        run "$f" "${extra[@]}" "$(free_name "$(dirname "$f")" "$stem" "$ext")"
+    done
+    report "Converted"
+    ;;
+
+resize)
+    choice=$(kdialog --title "Resize Images" --combobox "Resize $# image(s) to:" \
+        "25%" "50%" "75%" "150%" "200%" "Width 1920" "Width 1280" "Width 800" "Custom..." --default "50%") || exit 0
+    case "$choice" in
+        *%)
+            geom="$choice"; tag="${choice%\%}pct" ;;
+        "Width "*)
+            w="${choice#Width }"; geom="${w}x"; tag="${w}w" ;;
+        "Custom...")
+            geom=$(kdialog --title "Resize Images" --inputbox \
+                "Size as WIDTHxHEIGHT (keeps aspect ratio, fits inside), WIDTH, xHEIGHT or a percentage such as 33%:" "1920x1080") || exit 0
+            [[ "$geom" =~ ^([0-9]+x?[0-9]*|x[0-9]+|[0-9]+%)$ ]] || die "\"$geom\" is not a size ImageMagick understands."
+            tag="${geom//%/pct}" ;;
+        *) exit 0 ;;
+    esac
+    for f in "$@"; do
+        [ -f "$f" ] || continue
+        name=$(basename "$f"); stem="${name%.*}"; ext="${name##*.}"
+        [ "$ext" != "$name" ] || ext=png
+        run "$f" -resize "$geom" "$(free_name "$(dirname "$f")" "${stem}_${tag}" "$ext")"
+    done
+    report "Resized"
+    ;;
+
+rotate)
+    choice=$(kdialog --title "Rotate Images" --combobox "Rotate $# image(s) in place:" \
+        "90° clockwise" "90° anticlockwise" "180°" "Flip horizontally" "Flip vertically" "Straighten from camera (EXIF)" \
+        --default "90° clockwise") || exit 0
+    case "$choice" in
+        "90° clockwise")     op=(-auto-orient -rotate 90) ;;
+        "90° anticlockwise") op=(-auto-orient -rotate -90) ;;
+        "180°")              op=(-auto-orient -rotate 180) ;;
+        "Flip horizontally") op=(-auto-orient -flop) ;;
+        "Flip vertically")   op=(-auto-orient -flip) ;;
+        "Straighten from camera (EXIF)") op=(-auto-orient) ;;
+        *) exit 0 ;;
+    esac
+    for f in "$@"; do
+        [ -f "$f" ] || continue
+        # Write to a temporary file first so a failure never leaves a broken original.
+        tmp="$(dirname "$f")/.pfm-rotate-$$-$(basename "$f")"
+        if "${IM[@]}" "$f" "${op[@]}" "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then
+            done_count=$((done_count + 1))
+        else
+            rm -f "$tmp"
+            failed+=("$(basename "$f")")
+        fi
+    done
+    report "Rotated"
+    ;;
+
+*)
+    echo "Usage: pfm-image-tools format|resize|rotate FILE..." >&2
+    exit 2
+    ;;
+esac

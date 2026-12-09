@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=all/all;
+Actions=pfmMoveUp;pfmMovePlace;
+X-KDE-Priority=TopLevel
+
+[Desktop Action pfmMoveUp]
+Name=Move to Parent Folder (../)
+Icon=go-parent-folder
+Exec=pfm-move up %F
+
+[Desktop Action pfmMovePlace]
+Name=Move to Place…
+Icon=folder-favorites
+Exec=pfm-move place %U

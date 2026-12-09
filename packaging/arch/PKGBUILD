@@ -1,0 +1,20 @@
+# Plasma File Manager Addons: Dolphin context menu actions
+# Maintainer: Keith (X-Seti)
+pkgname=plasma-file-manager-addons
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Plasma File Manager Addons: Dolphin actions to change image format, resize, rotate, move to parent folder and move to a place"
+arch=(any)
+url="https://github.com/X-Seti/Plasma-File-Manager-Addons"
+license=(GPL-2.0-or-later)
+depends=(bash python imagemagick kdialog kde-cli-tools)
+optdepends=('dolphin-zoomtext: Dolphin with text that zooms together with the icons')
+source=(pfm-image-tools pfm-image-actions.desktop pfm-move pfm-move-actions.desktop)
+sha256sums=(SKIP SKIP SKIP SKIP)
+
+package() {
+    install -Dm755 pfm-image-tools "$pkgdir/usr/bin/pfm-image-tools"
+    install -Dm755 pfm-move "$pkgdir/usr/bin/pfm-move"
+    install -Dm644 pfm-image-actions.desktop "$pkgdir/usr/share/kio/servicemenus/pfm-image-actions.desktop"
+    install -Dm644 pfm-move-actions.desktop "$pkgdir/usr/share/kio/servicemenus/pfm-move-actions.desktop"
+}

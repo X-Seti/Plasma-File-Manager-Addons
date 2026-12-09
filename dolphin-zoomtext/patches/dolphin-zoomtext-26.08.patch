@@ -1,0 +1,253 @@
+Plasma File Manager Addons - dolphin-zoomtext patch for Dolphin 26.08
+
+1. Zoom text together with icons (KDE bug 366367).
+   Option: Configure Dolphin > View > General > Zoom text together with icons.
+2. Context menu: the addon actions "Move to Parent Folder (../)" and
+   "Move to Place..." are shown next to Copy To / Move To.
+
+diff --git a/src/dolphincontextmenu.cpp b/src/dolphincontextmenu.cpp
+index b9b6edd..da06e4a 100644
+--- a/src/dolphincontextmenu.cpp
++++ b/src/dolphincontextmenu.cpp
+@@ -321,6 +321,8 @@ void DolphinContextMenu::addItemContextMenu()
+         m_copyToMenu.addActionsTo(this);
+     }
+ 
++    moveAddonMoveActionsToCopyMoveSection();
++
+     if (m_mainWindow->isSplitViewEnabledInCurrentTab()) {
+         if (ContextMenuSettings::showCopyToOtherSplitView()) {
+             addAction(m_mainWindow->actionCollection()->action(QStringLiteral("copy_to_inactive_split_view")));
+@@ -528,6 +530,26 @@ void DolphinContextMenu::addOpenWithActions()
+     }
+ }
+ 
++void DolphinContextMenu::moveAddonMoveActionsToCopyMoveSection()
++{
++    // The move actions of Plasma File Manager Addons are service menus, which Dolphin lists with
++    // the other actions. Move them down to 'Copy To' and 'Move To', where they belong.
++    static const QStringList addonTexts{QStringLiteral("Move to Parent Folder (../)"), QStringLiteral("Move to Place\u2026")};
++
++    QList<QAction *> addonActions;
++    const QList<QAction *> menuActions = actions();
++    for (QAction *action : menuActions) {
++        if (addonTexts.contains(KLocalizedString::removeAcceleratorMarker(action->text()))) {
++            addonActions << action;
++        }
++    }
++
++    for (QAction *action : std::as_const(addonActions)) {
++        removeAction(action);
++    }
++    addActions(addonActions);
++}
++
+ void DolphinContextMenu::addAdditionalActions(const KFileItemListProperties &props)
+ {
+     addSeparator();
+diff --git a/src/dolphincontextmenu.h b/src/dolphincontextmenu.h
+index b357fdd..9aa5151 100644
+--- a/src/dolphincontextmenu.h
++++ b/src/dolphincontextmenu.h
+@@ -94,6 +94,12 @@ private:
+      */
+     void addAdditionalActions(const KFileItemListProperties &props);
+ 
++    /**
++     * Moves the "Move to Parent Folder" and "Move to Place" service menu actions of
++     * Plasma File Manager Addons next to 'Copy To' and 'Move To'.
++     */
++    void moveAddonMoveActionsToCopyMoveSection();
++
+ private:
+     void addDirectoryItemContextMenu();
+     void addOpenParentFolderActions();
+diff --git a/src/settings/dolphin_generalsettings.kcfg b/src/settings/dolphin_generalsettings.kcfg
+index b29526d..9e20cb6 100644
+--- a/src/settings/dolphin_generalsettings.kcfg
++++ b/src/settings/dolphin_generalsettings.kcfg
+@@ -153,6 +153,10 @@
+             <label>Show zoom slider in the statusbar</label>
+             <default>false</default>
+         </entry>
++        <entry name="ZoomScalesText" type="Bool">
++            <label>Scale the text of items together with the icons when zooming</label>
++            <default>true</default>
++        </entry>
+         <entry name="LockPanels" type="Bool">
+             <label>Lock the layout of the panels</label>
+             <default>true</default>
+diff --git a/src/settings/viewmodes/generalviewsettingspage.cpp b/src/settings/viewmodes/generalviewsettingspage.cpp
+index 4b155a3..67d3eec 100644
+--- a/src/settings/viewmodes/generalviewsettingspage.cpp
++++ b/src/settings/viewmodes/generalviewsettingspage.cpp
+@@ -67,6 +67,10 @@ GeneralViewSettingsPage::GeneralViewSettingsPage(const QUrl &url, QWidget *paren
+     topLayout->addRow(i18nc("@title:group", "Browsing: "), m_openArchivesAsFolder);
+     topLayout->addRow(QString(), m_autoExpandFolders);
+ 
++    m_zoomScalesText = new QCheckBox(i18nc("@option:check", "Zoom text together with icons"));
++    m_zoomScalesText->setToolTip(i18nc("@info:tooltip", "When zooming in or out, file names and details grow and shrink with the icons."));
++    topLayout->addRow(i18nc("@title:group", "Zoom: "), m_zoomScalesText);
++
+     topLayout->addItem(new QSpacerItem(0, Dolphin::VERTICAL_SPACER_HEIGHT, QSizePolicy::Fixed, QSizePolicy::Fixed));
+ 
+ #if HAVE_BALOO
+@@ -202,6 +206,7 @@ GeneralViewSettingsPage::GeneralViewSettingsPage(const QUrl &url, QWidget *paren
+     connect(m_renameInline, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
+     connect(m_hideXtrashFiles, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
+     connect(m_dynamicView, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
++    connect(m_zoomScalesText, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
+     connect(m_doubleClickViewCustomAction, &QLineEdit::textChanged, this, &GeneralViewSettingsPage::changed);
+     connect(m_doubleClickViewComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this, &GeneralViewSettingsPage::changed);
+     connect(m_doubleClickViewComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this, &GeneralViewSettingsPage::updateCustomActionVisibility);
+@@ -222,6 +227,7 @@ void GeneralViewSettingsPage::applySettings()
+     settings->setRenameInline(m_renameInline->isChecked());
+     settings->setHideXTrashFile(m_hideXtrashFiles->isChecked());
+     settings->setDynamicView(m_dynamicView->isChecked());
++    settings->setZoomScalesText(m_zoomScalesText->isChecked());
+     settings->setAutoExpandFolders(m_autoExpandFolders->isChecked());
+     settings->setBrowseThroughArchives(m_openArchivesAsFolder->isChecked());
+     settings->setDoubleClickViewCustomAction(m_doubleClickViewCustomAction->text());
+@@ -250,6 +256,7 @@ void GeneralViewSettingsPage::loadSettings()
+     const bool useGlobalViewProps = GeneralSettings::globalViewProps();
+     m_openArchivesAsFolder->setChecked(GeneralSettings::browseThroughArchives());
+     m_autoExpandFolders->setChecked(GeneralSettings::autoExpandFolders());
++    m_zoomScalesText->setChecked(GeneralSettings::zoomScalesText());
+ #if HAVE_BALOO
+     m_showToolTips->setChecked(GeneralSettings::showToolTips());
+ #endif
+diff --git a/src/settings/viewmodes/generalviewsettingspage.h b/src/settings/viewmodes/generalviewsettingspage.h
+index 77ab004..f3972d0 100644
+--- a/src/settings/viewmodes/generalviewsettingspage.h
++++ b/src/settings/viewmodes/generalviewsettingspage.h
+@@ -52,6 +52,7 @@ private:
+     QCheckBox *m_autoExpandFolders = nullptr;
+     QCheckBox *m_hideXtrashFiles = nullptr;
+     QCheckBox *m_dynamicView = nullptr;
++    QCheckBox *m_zoomScalesText = nullptr;
+     QComboBox *m_doubleClickViewComboBox = nullptr;
+     QLineEdit *m_doubleClickViewCustomAction = nullptr;
+     QLabel *m_doubleClickViewCustomActionInfo = nullptr;
+diff --git a/src/views/dolphinitemlistview.cpp b/src/views/dolphinitemlistview.cpp
+index 937733b..66cb14d 100644
+--- a/src/views/dolphinitemlistview.cpp
++++ b/src/views/dolphinitemlistview.cpp
+@@ -16,6 +16,7 @@
+ #include "zoomlevelinfo.h"
+ 
+ #include <KIO/PreviewJob>
++#include <KIconLoader>
+ #include <QtMath>
+ 
+ DolphinItemListView::DolphinItemListView(QGraphicsWidget *parent)
+@@ -172,30 +173,72 @@ void DolphinItemListView::updateFont()
+ 
+     if (settings.useSystemFont()) {
+         KItemListView::updateFont();
+-        option.font = font();
++        m_baseFont = font();
+     } else {
+-        option.font = settings.viewFont();
++        m_baseFont = settings.viewFont();
+     }
+ 
++    option.font = zoomedFont(currentIconSize());
+     option.fontMetrics = QFontMetrics(option.font);
+     setStyleOption(option);
+ }
+ 
+-void DolphinItemListView::updateGridSize()
++int DolphinItemListView::currentIconSize() const
+ {
+     const ViewModeSettings settings(itemLayout());
+     const bool useGlobalViewProps = GeneralSettings::globalViewProps();
+-
+-    // Calculate the size of the icon
+     // Only use zoom stored in settings if we're using global view props
+     const int configuredSize = previewsShown() ? settings.previewSize() : settings.iconSize();
+     // The cached size is the per-folder zoom, shared by every view mode, so the fallback below must
+     // not be stored: it would reach the other modes as though the folder carried it.
+     const int cachedSize = previewsShown() ? m_previewSize : m_iconSize;
+-    const int iconSize = (useGlobalViewProps || cachedSize <= 0) ? configuredSize : cachedSize;
++    return (useGlobalViewProps || cachedSize <= 0) ? configuredSize : cachedSize;
++}
++
++QFont DolphinItemListView::zoomedFont(int iconSize) const
++{
++    QFont scaled = m_baseFont;
++    if (!GeneralSettings::zoomScalesText() || iconSize <= 0) {
++        return scaled;
++    }
++
++    // The icon size at which text is shown at its configured size: the default of the view mode.
++    int referenceSize;
++    switch (itemLayout()) {
++    case KFileItemListView::IconsLayout:
++        referenceSize = previewsShown() ? KIconLoader::SizeHuge : KIconLoader::SizeMedium;
++        break;
++    default:
++        referenceSize = previewsShown() ? KIconLoader::SizeLarge : KIconLoader::SizeSmall;
++        break;
++    }
++
++    // Square root: doubling the icon size makes text ~1.41x larger, so each zoom step changes the
++    // text by roughly 10-20%, like zooming a web page, and the largest icons don't give absurd text.
++    const qreal factor = qBound(0.75, qSqrt(qreal(iconSize) / referenceSize), 3.0);
++    if (qFuzzyCompare(factor, 1.0)) {
++        return scaled;
++    }
++
++    if (scaled.pointSizeF() > 0) {
++        scaled.setPointSizeF(qMax(6.0, scaled.pointSizeF() * factor));
++    } else if (scaled.pixelSize() > 0) {
++        scaled.setPixelSize(qMax(8, qRound(scaled.pixelSize() * factor)));
++    }
++    return scaled;
++}
++
++void DolphinItemListView::updateGridSize()
++{
++    // Calculate the size of the icon
++    const int iconSize = currentIconSize();
+     m_zoomLevel = ZoomLevelInfo::zoomLevelForIconSize(QSize(iconSize, iconSize));
+     KItemListStyleOption option = styleOption();
+ 
++    // Scale the text with the icons. The item sizes below are computed from these metrics.
++    option.font = zoomedFont(iconSize);
++    option.fontMetrics = QFontMetrics(option.font);
++
+     const int padding = 2;
+     int horizontalMargin = 0;
+     int verticalMargin = 0;
+diff --git a/src/views/dolphinitemlistview.h b/src/views/dolphinitemlistview.h
+index 7ac7a4f..e3546bb 100644
+--- a/src/views/dolphinitemlistview.h
++++ b/src/views/dolphinitemlistview.h
+@@ -56,6 +56,19 @@ protected:
+ private:
+     void updateGridSize();
+ 
++    /**
++     * @return The icon size the view currently shows, taking the global or
++     *         per-folder zoom into account.
++     */
++    int currentIconSize() const;
++
++    /**
++     * @return m_baseFont scaled for the icon size @p iconSize, when the
++     *         "ZoomScalesText" setting is on. The scale is 1.0 at the view
++     *         mode's default icon size, so text only changes once the user zooms.
++     */
++    QFont zoomedFont(int iconSize) const;
++
+     using KItemListView::setEnabledSelectionToggles; // Makes sure that the setEnabledSelectionToggles() declaration above doesn't hide
+                                                      // the one from the base class so we can still use it privately.
+     SelectionTogglesEnabled m_selectionTogglesEnabled = FollowSetting;
+@@ -64,6 +77,7 @@ private:
+     int m_zoomLevel;
+     int m_previewSize = 0;
+     int m_iconSize = 0;
++    QFont m_baseFont; // The configured font of the view mode, before zoom scaling
+ };
+ 
+ #endif
