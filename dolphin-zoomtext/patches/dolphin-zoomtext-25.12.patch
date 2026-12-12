@@ -1,0 +1,268 @@
+diff -ruN a/src/dolphincontextmenu.cpp b/src/dolphincontextmenu.cpp
+--- a/src/dolphincontextmenu.cpp	2026-03-02 02:46:12.000000000 +0000
++++ b/src/dolphincontextmenu.cpp	2026-12-12 14:21:39.930071287 +0000
+@@ -316,6 +316,8 @@
+         m_copyToMenu.addActionsTo(this);
+     }
+ 
++    moveAddonMoveActionsToCopyMoveSection();
++
+     if (m_mainWindow->isSplitViewEnabledInCurrentTab()) {
+         if (ContextMenuSettings::showCopyToOtherSplitView()) {
+             addAction(m_mainWindow->actionCollection()->action(QStringLiteral("copy_to_inactive_split_view")));
+@@ -510,6 +512,26 @@
+     }
+ }
+ 
++void DolphinContextMenu::moveAddonMoveActionsToCopyMoveSection()
++{
++    // The move actions of Plasma File Manager Addons are service menus, which Dolphin lists with
++    // the other actions. Move them down to 'Copy To' and 'Move To', where they belong.
++    static const QStringList addonTexts{QStringLiteral("Move to Parent Folder (../)"), QStringLiteral("Move to Place\u2026")};
++
++    QList<QAction *> addonActions;
++    const QList<QAction *> menuActions = actions();
++    for (QAction *action : menuActions) {
++        if (addonTexts.contains(KLocalizedString::removeAcceleratorMarker(action->text()))) {
++            addonActions << action;
++        }
++    }
++
++    for (QAction *action : std::as_const(addonActions)) {
++        removeAction(action);
++    }
++    addActions(addonActions);
++}
++
+ void DolphinContextMenu::addAdditionalActions(const KFileItemListProperties &props)
+ {
+     addSeparator();
+diff -ruN a/src/dolphincontextmenu.h b/src/dolphincontextmenu.h
+--- a/src/dolphincontextmenu.h	2026-03-02 02:46:12.000000000 +0000
++++ b/src/dolphincontextmenu.h	2026-12-12 14:21:39.930071287 +0000
+@@ -94,6 +94,12 @@
+      */
+     void addAdditionalActions(const KFileItemListProperties &props);
+ 
++    /**
++     * Moves the "Move to Parent Folder" and "Move to Place" service menu actions of
++     * Plasma File Manager Addons next to 'Copy To' and 'Move To'.
++     */
++    void moveAddonMoveActionsToCopyMoveSection();
++
+ private:
+     void addDirectoryItemContextMenu();
+     void addOpenParentFolderActions();
+diff -ruN a/src/settings/dolphin_generalsettings.kcfg b/src/settings/dolphin_generalsettings.kcfg
+--- a/src/settings/dolphin_generalsettings.kcfg	2026-03-02 02:46:12.000000000 +0000
++++ b/src/settings/dolphin_generalsettings.kcfg	2026-12-12 15:00:05.915300614 +0000
+@@ -131,6 +131,16 @@
+             <label>Show zoom slider in the statusbar</label>
+             <default>false</default>
+         </entry>
++        <entry name="ZoomScalesText" type="Bool">
++            <label>Scale the text of items together with the icons when zooming</label>
++            <default>true</default>
++        </entry>
++        <entry name="ZoomTextOffset" type="Int">
++            <label>Extra font size in points, added to the text when it zooms with the icons</label>
++            <default>0</default>
++            <min>-4</min>
++            <max>8</max>
++        </entry>
+         <entry name="LockPanels" type="Bool">
+             <label>Lock the layout of the panels</label>
+             <default>true</default>
+diff -ruN a/src/settings/viewmodes/generalviewsettingspage.cpp b/src/settings/viewmodes/generalviewsettingspage.cpp
+--- a/src/settings/viewmodes/generalviewsettingspage.cpp	2026-03-02 02:46:12.000000000 +0000
++++ b/src/settings/viewmodes/generalviewsettingspage.cpp	2026-12-12 15:00:05.915300614 +0000
+@@ -16,6 +16,7 @@
+ #include <QApplication>
+ #include <QButtonGroup>
+ #include <QCheckBox>
++#include <QSpinBox>
+ #include <QComboBox>
+ #include <QFontDatabase>
+ #include <QFormLayout>
+@@ -66,6 +67,18 @@
+     topLayout->addRow(i18nc("@title:group", "Browsing: "), m_openArchivesAsFolder);
+     topLayout->addRow(QString(), m_autoExpandFolders);
+ 
++    m_zoomScalesText = new QCheckBox(i18nc("@option:check", "Zoom text together with icons"));
++    m_zoomScalesText->setToolTip(i18nc("@info:tooltip", "When zooming in or out, file names and details grow and shrink with the icons."));
++    topLayout->addRow(i18nc("@title:group", "Zoom: "), m_zoomScalesText);
++
++    m_zoomTextOffset = new QSpinBox();
++    m_zoomTextOffset->setRange(-4, 8);
++    m_zoomTextOffset->setSuffix(i18nc("@item:valuesuffix font size in points", " pt"));
++    m_zoomTextOffset->setToolTip(i18nc("@info:tooltip", "Makes the zoomed text this many points larger (or smaller), so it suits the size of your icons."));
++    m_zoomTextOffset->setEnabled(GeneralSettings::zoomScalesText());
++    topLayout->addRow(i18nc("@label:spinbox", "Text size adjustment:"), m_zoomTextOffset);
++    connect(m_zoomScalesText, &QCheckBox::toggled, m_zoomTextOffset, &QWidget::setEnabled);
++
+     topLayout->addItem(new QSpacerItem(0, Dolphin::VERTICAL_SPACER_HEIGHT, QSizePolicy::Fixed, QSizePolicy::Fixed));
+ 
+ #if HAVE_BALOO
+@@ -195,6 +208,8 @@
+     connect(m_renameInline, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
+     connect(m_hideXtrashFiles, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
+     connect(m_dynamicView, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
++    connect(m_zoomScalesText, &QCheckBox::toggled, this, &GeneralViewSettingsPage::changed);
++    connect(m_zoomTextOffset, &QSpinBox::valueChanged, this, &GeneralViewSettingsPage::changed);
+     connect(m_doubleClickViewCustomAction, &QLineEdit::textChanged, this, &GeneralViewSettingsPage::changed);
+     connect(m_doubleClickViewComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this, &GeneralViewSettingsPage::changed);
+     connect(m_doubleClickViewComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this, &GeneralViewSettingsPage::updateCustomActionVisibility);
+@@ -217,6 +232,8 @@
+     settings->setRenameInline(m_renameInline->isChecked());
+     settings->setHideXTrashFile(m_hideXtrashFiles->isChecked());
+     settings->setDynamicView(m_dynamicView->isChecked());
++    settings->setZoomScalesText(m_zoomScalesText->isChecked());
++    settings->setZoomTextOffset(m_zoomTextOffset->value());
+     settings->setAutoExpandFolders(m_autoExpandFolders->isChecked());
+     settings->setBrowseThroughArchives(m_openArchivesAsFolder->isChecked());
+     settings->setDoubleClickViewCustomAction(m_doubleClickViewCustomAction->text());
+@@ -245,6 +262,9 @@
+     const bool useGlobalViewProps = GeneralSettings::globalViewProps();
+     m_openArchivesAsFolder->setChecked(GeneralSettings::browseThroughArchives());
+     m_autoExpandFolders->setChecked(GeneralSettings::autoExpandFolders());
++    m_zoomScalesText->setChecked(GeneralSettings::zoomScalesText());
++    m_zoomTextOffset->setValue(GeneralSettings::zoomTextOffset());
++    m_zoomTextOffset->setEnabled(GeneralSettings::zoomScalesText());
+ #if HAVE_BALOO
+     m_showToolTips->setChecked(GeneralSettings::showToolTips());
+ #endif
+diff -ruN a/src/settings/viewmodes/generalviewsettingspage.h b/src/settings/viewmodes/generalviewsettingspage.h
+--- a/src/settings/viewmodes/generalviewsettingspage.h	2026-03-02 02:46:12.000000000 +0000
++++ b/src/settings/viewmodes/generalviewsettingspage.h	2026-12-12 15:00:05.915300614 +0000
+@@ -13,6 +13,7 @@
+ #include <QUrl>
+ 
+ class QCheckBox;
++class QSpinBox;
+ class QComboBox;
+ class QLabel;
+ class QLineEdit;
+@@ -52,6 +53,8 @@
+     QCheckBox *m_autoExpandFolders = nullptr;
+     QCheckBox *m_hideXtrashFiles = nullptr;
+     QCheckBox *m_dynamicView = nullptr;
++    QCheckBox *m_zoomScalesText = nullptr;
++    QSpinBox *m_zoomTextOffset = nullptr;
+     QComboBox *m_doubleClickViewComboBox = nullptr;
+     QLineEdit *m_doubleClickViewCustomAction = nullptr;
+     QLabel *m_doubleClickViewCustomActionInfo = nullptr;
+diff -ruN a/src/views/dolphinitemlistview.cpp b/src/views/dolphinitemlistview.cpp
+--- a/src/views/dolphinitemlistview.cpp	2026-03-02 02:46:12.000000000 +0000
++++ b/src/views/dolphinitemlistview.cpp	2026-12-12 15:00:05.915300614 +0000
+@@ -16,6 +16,7 @@
+ #include "zoomlevelinfo.h"
+ 
+ #include <KIO/PreviewJob>
++#include <KIconLoader>
+ #include <QtMath>
+ 
+ DolphinItemListView::DolphinItemListView(QGraphicsWidget *parent)
+@@ -150,24 +151,69 @@
+ 
+     if (settings.useSystemFont()) {
+         KItemListView::updateFont();
+-        option.font = font();
++        m_baseFont = font();
+     } else {
+-        option.font = settings.viewFont();
++        m_baseFont = settings.viewFont();
+     }
+ 
++    option.font = zoomedFont(currentIconSize());
+     option.fontMetrics = QFontMetrics(option.font);
+     setStyleOption(option);
+ }
+ 
+-void DolphinItemListView::updateGridSize()
++int DolphinItemListView::currentIconSize() const
+ {
+     const ViewModeSettings settings(itemLayout());
++    return previewsShown() ? settings.previewSize() : settings.iconSize();
++}
++
++QFont DolphinItemListView::zoomedFont(int iconSize) const
++{
++    QFont scaled = m_baseFont;
++    if (!GeneralSettings::zoomScalesText() || iconSize <= 0) {
++        return scaled;
++    }
++
++    // The icon size at which text is shown at its configured size: the default of the view mode.
++    int referenceSize;
++    switch (itemLayout()) {
++    case KFileItemListView::IconsLayout:
++        referenceSize = previewsShown() ? KIconLoader::SizeHuge : KIconLoader::SizeMedium;
++        break;
++    default:
++        referenceSize = previewsShown() ? KIconLoader::SizeLarge : KIconLoader::SizeSmall;
++        break;
++    }
++
++    // Square root: doubling the icon size makes text ~1.41x larger, so each zoom step changes the
++    // text by roughly 10-20%, like zooming a web page, and the largest icons don't give absurd text.
++    const qreal factor = qBound(0.75, qSqrt(qreal(iconSize) / referenceSize), 3.0);
++    // The user's extra size in points, for icon themes whose icons look larger than their nominal size.
++    const int offset = GeneralSettings::zoomTextOffset();
++    if (qFuzzyCompare(factor, 1.0) && offset == 0) {
++        return scaled;
++    }
++
++    if (scaled.pointSizeF() > 0) {
++        scaled.setPointSizeF(qMax(6.0, scaled.pointSizeF() * factor + offset));
++    } else if (scaled.pixelSize() > 0) {
++        // 1pt is 4/3 px at 96 dpi
++        scaled.setPixelSize(qMax(8, qRound(scaled.pixelSize() * factor + offset * 4.0 / 3.0)));
++    }
++    return scaled;
++}
+ 
++void DolphinItemListView::updateGridSize()
++{
+     // Calculate the size of the icon
+-    const int iconSize = previewsShown() ? settings.previewSize() : settings.iconSize();
++    const int iconSize = currentIconSize();
+     m_zoomLevel = ZoomLevelInfo::zoomLevelForIconSize(QSize(iconSize, iconSize));
+     KItemListStyleOption option = styleOption();
+ 
++    // Scale the text with the icons. The item sizes below are computed from these metrics.
++    option.font = zoomedFont(iconSize);
++    option.fontMetrics = QFontMetrics(option.font);
++
+     const int padding = 2;
+     int horizontalMargin = 0;
+     int verticalMargin = 0;
+diff -ruN a/src/views/dolphinitemlistview.h b/src/views/dolphinitemlistview.h
+--- a/src/views/dolphinitemlistview.h	2026-03-02 02:46:12.000000000 +0000
++++ b/src/views/dolphinitemlistview.h	2026-12-12 14:22:24.819449693 +0000
+@@ -56,12 +56,26 @@
+ private:
+     void updateGridSize();
+ 
++    /**
++     * @return The icon size the view currently shows, taking the global or
++     *         per-folder zoom into account.
++     */
++    int currentIconSize() const;
++
++    /**
++     * @return m_baseFont scaled for the icon size @p iconSize, when the
++     *         "ZoomScalesText" setting is on. The scale is 1.0 at the view
++     *         mode's default icon size, so text only changes once the user zooms.
++     */
++    QFont zoomedFont(int iconSize) const;
++
+     using KItemListView::setEnabledSelectionToggles; // Makes sure that the setEnabledSelectionToggles() declaration above doesn't hide
+                                                      // the one from the base class so we can still use it privately.
+     SelectionTogglesEnabled m_selectionTogglesEnabled = FollowSetting;
+ 
+ private:
+     int m_zoomLevel;
++    QFont m_baseFont; // The configured font of the view mode, before zoom scaling
+ };
+ 
+ #endif
