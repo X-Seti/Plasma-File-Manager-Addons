@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#this belongs in Plasma-File-Manager-Addons/build-deb.sh - Version: 4
+#this belongs in Plasma-File-Manager-Addons/build-deb.sh - Version: 5
 # X-Seti - December09 2026 - Builds the Debian packages (plasma-file-manager-addons, patched dolphin).
 
 ##Method list
@@ -16,7 +16,7 @@
 #
 # The .deb files land in build/deb/. Install them with: sudo apt install ./build/deb/*.deb
 #
-# Patches exist for Dolphin 23.08 (Ubuntu 24.04), 25.04 (Ubuntu 25.10), 26.08 and 26.12+. Other
+# Patches exist for Dolphin 23.08 (Ubuntu 24.04), 25.04 (Ubuntu 25.10), 25.12 (Ubuntu 26.04), 26.08 and 26.12+. Other
 # versions are refused before anything is built.
 #
 # For another architecture (the Pi's arm64), see build-deb-arm64.sh.
@@ -56,7 +56,7 @@ CONTROL
     dpkg-deb --root-owner-group --build "$root" "$work/plasma-file-manager-addons_${ver}_all.deb"
 }
 
-build_dolphin() { #vers 4
+build_dolphin() { #vers 5
     for tool in dpkg-buildpackage dch; do
         command -v "$tool" >/dev/null || { echo "Install the build tools first: sudo apt install devscripts build-essential" >&2; exit 1; }
     done
@@ -73,12 +73,14 @@ build_dolphin() { #vers 4
         patch="$here/dolphin-zoomtext/patches/dolphin-zoomtext-26.12.patch"
     elif dpkg --compare-versions "$base" ge 26.08; then
         patch="$here/dolphin-zoomtext/patches/dolphin-zoomtext-26.08.patch"
+    elif dpkg --compare-versions "$base" ge 25.12 && dpkg --compare-versions "$base" lt 25.13; then
+        patch="$here/dolphin-zoomtext/patches/dolphin-zoomtext-25.12.patch"
     elif dpkg --compare-versions "$base" ge 25.04 && dpkg --compare-versions "$base" lt 25.05; then
         patch="$here/dolphin-zoomtext/patches/dolphin-zoomtext-25.04.patch"
     elif dpkg --compare-versions "$base" ge 23.08 && dpkg --compare-versions "$base" lt 23.09; then
         patch="$here/dolphin-zoomtext/patches/dolphin-zoomtext-23.08.patch"
     else
-        echo "Your distro has Dolphin $base. There is a patch for 23.08, 25.04, 26.08 and 26.12+ only." >&2
+        echo "Your distro has Dolphin $base. There is a patch for 23.08, 25.04, 25.12, 26.08 and 26.12+ only." >&2
         exit 1
     fi
     patch -p1 --dry-run -i "$patch" >/dev/null || { echo "The patch does not apply to Dolphin $base." >&2; exit 1; }
